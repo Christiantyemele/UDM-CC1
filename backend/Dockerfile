@@ -18,6 +18,10 @@ RUN useradd -m -u 10001 appuser && \
 WORKDIR /app
 COPY --from=builder /app/target/release/udm-management-backend /usr/local/bin/udm-management-backend
 
+# Pre-create data directory with correct ownership so Docker named volume
+# initialization preserves permissions for non-root runtime user.
+RUN mkdir -p /data && chown 10001:10001 /data && touch /data/.keep
+
 EXPOSE 8787
 USER 10001
 ENV RUST_LOG=info

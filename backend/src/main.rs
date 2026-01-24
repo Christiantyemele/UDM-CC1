@@ -1,4 +1,4 @@
-use std::{env, net::SocketAddr, path::PathBuf};
+use std::{env, net::SocketAddr, path::PathBuf, future::pending};
 
 use axum::{
     extract::{Path, State},
@@ -57,7 +57,14 @@ async fn main() {
 }
 
 async fn shutdown_signal() {
-    let _ = signal::ctrl_c().await;
+    match signal::ctrl_c().await {
+        Ok(()) => {}
+        Err(_) => {
+            // If subscribing to the CTRL+C signal fails in this environment,
+            // park the task indefinitely so the server doesn't exit immediately.
+            let _ = pending::<()>().await;
+        }
+    }
 }
 
 async fn health() -> impl IntoResponse {
