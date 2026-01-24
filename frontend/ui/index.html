@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>UDM Management</title>
+    <style>
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem; max-width: 900px; }
+      header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+      h1 { margin: 0; font-size: 1.4rem; }
+      .muted { color: #666; font-size: 0.9rem; }
+      .row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 1rem 0; }
+      input { padding: 0.5rem; min-width: 240px; }
+      button { padding: 0.55rem 0.9rem; cursor: pointer; }
+      table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
+      th, td { border-bottom: 1px solid #e5e5e5; padding: 0.6rem; text-align: left; }
+      .pill { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; background: #f1f1f1; font-size: 0.8rem; }
+      .error { color: #b00020; margin-top: 0.5rem; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>UDM Management</h1>
+      <div class="muted">Basic compose-deployable template</div>
+    </header>
+
+    <div class="row">
+      <input id="name" placeholder="Item name" />
+      <input id="notes" placeholder="Notes (optional)" />
+      <button id="add">Add</button>
+      <button id="refresh">Refresh</button>
+      <span id="health" class="pill">health: ...</span>
+    </div>
+
+    <div id="err" class="error"></div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Name</th>
+          <th>Notes</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="tbody"></tbody>
+    </table>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      async function api(path, opts) {
+        const res = await fetch(path, {
+          headers: { 'content-type': 'application/json' },
+          ...opts,
+        });
+        if (!res.ok) {
+          const txt = await res.text().catch(() => '');
+          throw new Error(txt || `HTTP ${res.status}`);
+        }
+        if (res.status === 204) return null;
+        return await res.json();
+      }
+
+      async function load() {
+        $('err').textContent = '';
+        const items = await api('/api/items');
+        const tbody = $('tbody');
+        tbody.innerHTML = '';
+        for (const it of items) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td><code>${it.id}</code></td>
+            <td>${escapeHtml(it.name)}</td>
+            <td>${escapeHtml(it.notes || '')}</td>
+            <td><button data-id="${it.id}">Delete</button></td>
+          `;
+          tr.querySelector('button').addEventListener('click', async (e) => {
+            try {
+              await api(`/api/items/${e.target.getAttribute('data-id')}`, { method: 'DELETE' });
+              await load();
+            } catch (err) {
+              $('err').textContent = err.message;
+            }
+          });
+          tbody.appendChild(tr);
+        }
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;')
+          .replaceAll("'", '&#039;');
+      }
+
+      async function checkHealth() {
+        try {
+          const res = await fetch('/health');
+          $('health').textContent = `health: ${res.ok ? 'ok' : 'bad'}`;
+        } catch {
+          $('health').textContent = 'health: down';
+        }
+      }
+
+      $('add').addEventListener('click', async () => {
+        try {
+          $('err').textContent = '';
+          await api('/api/items', {
+            method: 'POST',
+            body: JSON.stringify({ name: $('name').value, notes: $('notes').value || null }),
+          });
+          $('name').value = '';
+          $('notes').value = '';
+          await load();
+        } catch (err) {
+          $('err').textContent = err.message;
+        }
+      });
+
+      $('refresh').addEventListener('click', async () => {
+        try {
+          await load();
+        } catch (err) {
+          $('err').textContent = err.message;
+        }
+      });
+
+      checkHealth();
+      load().catch((e) => ($('err').textContent = e.message));
+    </script>
+  </body>
+</html>

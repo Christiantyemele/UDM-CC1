@@ -1,56 +1,31 @@
-# Global ARGs
-ARG PYTHON_VERSION=3.11-slim
-
-# Stage 1: Builder
-FROM python:${PYTHON_VERSION} as builder
-
+# ---- Build Stage ----
+FROM rust:1.88-slim AS builder
 WORKDIR /app
 
-RUN python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates pkg-config && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY Cargo.toml Cargo.lock* ./
+RUN mkdir -p src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
 
-# Stage 2: Tester
-FROM python:${PYTHON_VERSION} as tester
+COPY src ./src
+RUN cargo build --release
 
-WORKDIR /app
-
-COPY --from=builder /opt/venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
-
-COPY . .
-
-# Run linting
-RUN flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
-
-# Run tests
-RUN pytest
-
-# Stage 3: Runner
-FROM python:${PYTHON_VERSION} as runner
-
-LABEL maintainer="arielpeit"
-LABEL version="1.0"
-LABEL description="Inventory Backend API"
+# ---- Runtime Stage ----
+FROM debian:stable-slim AS runtime
+RUN useradd -m -u 10001 appuser && \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY --from=builder /app/target/release/udm-management-backend /usr/local/bin/udm-management-backend
 
-# Install curl for healthcheck
-RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
+# Pre-create data directory with correct ownership so Docker named volume
+# initialization preserves permissions for non-root runtime user.
+RUN mkdir -p /data && chown 10001:10001 /data && touch /data/.keep
 
-# Create a non-root user
-RUN groupadd -r appuser && useradd -r -g appuser appuser
+EXPOSE 8787
+USER 10001
+ENV RUST_LOG=info
+ENV PORT=8787
+ENV DB_PATH=/data/items.json
 
-COPY --from=builder /opt/venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
-
-COPY . .
-
-# Change ownership to non-root user
-RUN chown -R appuser:appuser /app
-
-USER appuser
-
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["/usr/local/bin/udm-management-backend"]

@@ -1,0 +1,27 @@
+services:
+  gateway:
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-changeme}/udm-management-frontend:${TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - server
+    networks:
+      - likelee
+
+  server:
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-changeme}/udm-management-backend:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      - RUST_LOG=info
+      - DB_PATH=/data/items.json
+    volumes:
+      - ./data:/data
+    expose:
+      - "8787"
+    networks:
+      - likelee
+
+networks:
+  likelee:
+    driver: bridge
